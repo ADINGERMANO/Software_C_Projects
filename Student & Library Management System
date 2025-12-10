@@ -1,0 +1,270 @@
+// Student & Library Management (in-memory, no files)
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_NAME 100
+#define MAX_BOOKS 500
+#define MAX_STUDENTS 500
+#define MAX_BORROWS 1000
+
+typedef struct {
+    int id;
+    char title[MAX_NAME];
+    char author[MAX_NAME];
+    int pages;
+    float price;
+    int available; // 1 = available, 0 = issued
+} Book;
+
+typedef struct {
+    int id;
+    char name[MAX_NAME];
+    char roll[MAX_NAME];
+    char dept[MAX_NAME];
+} Student;
+
+typedef struct {
+    int book_id;
+    int student_id;
+    char borrow_date[20]; // simple string
+} BorrowRecord;
+
+/* ---------- Global in-memory storage ---------- */
+static Book books[MAX_BOOKS];
+static Student students[MAX_STUDENTS];
+static BorrowRecord borrows[MAX_BORROWS];
+static int books_count = 0;
+static int students_count = 0;
+static int borrows_count = 0;
+static int next_book_id = 1;
+static int next_student_id = 1;
+
+/* ---------- Utility ---------- */
+void read_line(char *buf, int size) {
+    if (!fgets(buf, size, stdin)) { buf[0] = '\0'; return; }
+    size_t len = strlen(buf);
+    if (len && buf[len-1] == '\n') buf[len-1] = '\0';
+}
+
+/* ---------- Book operations ---------- */
+void add_book() {
+    if (books_count >= MAX_BOOKS) { printf("Book storage full.\n"); return; }
+    Book *b = &books[books_count];
+    b->id = next_book_id++;
+    printf("Enter book title: ");
+    read_line(b->title, MAX_NAME);
+    printf("Enter author name: ");
+    read_line(b->author, MAX_NAME);
+    printf("Enter pages: ");
+    if (scanf("%d", &b->pages) != 1) b->pages = 0;
+    printf("Enter price: ");
+    if (scanf("%f", &b->price) != 1) b->price = 0.0f;
+    while (getchar() != '\n'); // flush
+    b->available = 1;
+    books_count++;
+    printf("Book added with ID %d\n", b->id);
+}
+
+void display_all_books() {
+    if (books_count == 0) { printf("No books added yet.\n"); return; }
+    printf("\n%-5s %-30s %-20s %-6s %-8s %-10s\n", "ID", "Title", "Author", "Pages", "Price", "Status");
+    for (int i = 0; i < books_count; ++i) {
+        Book *b = &books[i];
+        printf("%-5d %-30s %-20s %-6d %-8.2f %-10s\n",
+               b->id, b->title, b->author, b->pages, b->price,
+               b->available ? "Available" : "Issued");
+    }
+}
+
+int find_book_index_by_id(int id) {
+    for (int i = 0; i < books_count; ++i) if (books[i].id == id) return i;
+    return -1;
+}
+
+void search_books_by_author() {
+    if (books_count == 0) { printf("No books added yet.\n"); return; }
+    char author[MAX_NAME];
+    printf("Enter author name: ");
+    read_line(author, MAX_NAME);
+    int found = 0;
+    for (int i = 0; i < books_count; ++i) {
+        if (strcasecmp(books[i].author, author) == 0) {
+            if (!found) {
+                printf("\nMatches:\n");
+                printf("%-5s %-30s %-6s %-8s %-10s\n", "ID", "Title", "Pages", "Price", "Status");
+            }
+            printf("%-5d %-30s %-6d %-8.2f %-10s\n",
+                   books[i].id, books[i].title, books[i].pages, books[i].price,
+                   books[i].available ? "Available" : "Issued");
+            found = 1;
+        }
+    }
+    if (!found) printf("No books by '%s' found.\n", author);
+}
+
+void search_books_by_title_keyword() {
+    if (books_count == 0) { printf("No books added yet.\n"); return; }
+    char kw[MAX_NAME];
+    printf("Enter title keyword: ");
+    read_line(kw, MAX_NAME);
+    int found = 0;
+    for (int i = 0; i < books_count; ++i) {
+        if (strcasestr(books[i].title, kw) != NULL) {
+            if (!found) {
+                printf("\nMatches:\n");
+                printf("%-5s %-30s %-20s %-6s %-8s %-10s\n", "ID", "Title", "Author", "Pages", "Price", "Status");
+            }
+            printf("%-5d %-30s %-20s %-6d %-8.2f %-10s\n",
+                   books[i].id, books[i].title, books[i].author, books[i].pages, books[i].price,
+                   books[i].available ? "Available" : "Issued");
+            found = 1;
+        }
+    }
+    if (!found) printf("No books matching '%s' found.\n", kw);
+}
+
+/* ---------- Student operations ---------- */
+void add_student() {
+    if (students_count >= MAX_STUDENTS) { printf("Student storage full.\n"); return; }
+    Student *s = &students[students_count];
+    s->id = next_student_id++;
+    printf("Enter student name: ");
+    read_line(s->name, MAX_NAME);
+    printf("Enter roll number: ");
+    read_line(s->roll, MAX_NAME);
+    printf("Enter department: ");
+    read_line(s->dept, MAX_NAME);
+    students_count++;
+    printf("Student added with ID %d\n", s->id);
+}
+
+void display_all_students() {
+    if (students_count == 0) { printf("No students added yet.\n"); return; }
+    printf("\n%-5s %-30s %-15s %-15s\n", "ID", "Name", "Roll", "Dept");
+    for (int i = 0; i < students_count; ++i) {
+        Student *s = &students[i];
+        printf("%-5d %-30s %-15s %-15s\n", s->id, s->name, s->roll, s->dept);
+    }
+}
+
+int find_student_index_by_id(int id) {
+    for (int i = 0; i < students_count; ++i) if (students[i].id == id) return i;
+    return -1;
+}
+
+/* ---------- Borrow operations (single-copy books) ---------- */
+void issue_book() {
+    if (borrows_count >= MAX_BORROWS) { printf("Borrow limit reached.\n"); return; }
+    int sid, bid;
+    printf("Enter student ID: ");
+    if (scanf("%d", &sid) != 1) { while(getchar()!='\n'); printf("Invalid input.\n"); return; }
+    if (find_student_index_by_id(sid) == -1) { while(getchar()!='\n'); printf("No such student ID.\n"); return; }
+    printf("Enter book ID: ");
+    if (scanf("%d", &bid) != 1) { while(getchar()!='\n'); printf("Invalid input.\n"); return; }
+    while (getchar() != '\n'); // flush
+
+    int bidx = find_book_index_by_id(bid);
+    if (bidx == -1) { printf("No such book ID.\n"); return; }
+    if (!books[bidx].available) { printf("Book ID %d is currently issued.\n", bid); return; }
+
+    printf("Enter borrow date (YYYY-MM-DD): ");
+    char date[20];
+    read_line(date, sizeof(date));
+
+    borrows[borrows_count].book_id = bid;
+    borrows[borrows_count].student_id = sid;
+    strncpy(borrows[borrows_count].borrow_date, date, sizeof(borrows[borrows_count].borrow_date)-1);
+    borrows[borrows_count].borrow_date[sizeof(borrows[borrows_count].borrow_date)-1] = '\0';
+    borrows_count++;
+
+    books[bidx].available = 0;
+    printf("Book %d issued to student %d on %s\n", bid, sid, date);
+}
+
+void return_book() {
+    int bid;
+    printf("Enter book ID to return: ");
+    if (scanf("%d", &bid) != 1) { while(getchar()!='\n'); printf("Invalid input.\n"); return; }
+    while (getchar() != '\n');
+
+    int found = -1;
+    for (int i = 0; i < borrows_count; ++i) {
+        if (borrows[i].book_id == bid) { found = i; break; }
+    }
+    if (found == -1) { printf("No borrow record found for book ID %d\n", bid); return; }
+
+    // remove borrow record by shifting left
+    for (int i = found; i < borrows_count - 1; ++i) borrows[i] = borrows[i+1];
+    borrows_count--;
+
+    int bidx = find_book_index_by_id(bid);
+    if (bidx != -1) books[bidx].available = 1;
+
+    printf("Book %d returned and marked available.\n", bid);
+}
+
+void list_issued_books() {
+    if (borrows_count == 0) { printf("No issued books currently.\n"); return; }
+    printf("\n%-8s %-8s %-12s %-30s %-20s\n", "BookID", "StudID", "BorrowDate", "Title", "StudentName");
+    for (int i = 0; i < borrows_count; ++i) {
+        int bid = borrows[i].book_id;
+        int sid = borrows[i].student_id;
+        char title[MAX_NAME] = "Unknown";
+        char sname[MAX_NAME] = "Unknown";
+        int bidx = find_book_index_by_id(bid);
+        if (bidx != -1) strncpy(title, books[bidx].title, MAX_NAME-1);
+        int sidx = find_student_index_by_id(sid);
+        if (sidx != -1) strncpy(sname, students[sidx].name, MAX_NAME-1);
+        printf("%-8d %-8d %-12s %-30s %-20s\n", bid, sid, borrows[i].borrow_date, title, sname);
+    }
+}
+
+void count_books() {
+    int total = books_count;
+    int available = 0;
+    for (int i = 0; i < books_count; ++i) if (books[i].available) available++;
+    printf("Total books: %d, Available: %d, Issued: %d\n", total, available, total - available);
+}
+
+/* ---------- Menu ---------- */
+void show_menu() {
+    printf("\n=== Student & Library Management (In-Memory) ===\n");
+    printf("1. Add Book\n");
+    printf("2. Display All Books\n");
+    printf("3. Search Books by Author\n");
+    printf("4. Search Books by Title Keyword\n");
+    printf("5. Count Books\n");
+    printf("6. Add Student\n");
+    printf("7. Display All Students\n");
+    printf("8. Issue Book\n");
+    printf("9. Return Book\n");
+    printf("10. List Issued Books\n");
+    printf("0. Exit\n");
+    printf("Choose an option: ");
+}
+
+int main() {
+    int choice;
+    while (1) {
+        show_menu();
+        if (scanf("%d", &choice) != 1) { while(getchar()!='\n'); printf("Invalid input.\n"); continue; }
+        while (getchar() != '\n'); // flush newline
+        switch (choice) {
+            case 1: add_book(); break;
+            case 2: display_all_books(); break;
+            case 3: search_books_by_author(); break;
+            case 4: search_books_by_title_keyword(); break;
+            case 5: count_books(); break;
+            case 6: add_student(); break;
+            case 7: display_all_students(); break;
+            case 8: issue_book(); break;
+            case 9: return_book(); break;
+            case 10: list_issued_books(); break;
+            case 0: printf("Exiting. All data will be lost (in-memory only).\n"); exit(0);
+            default: printf("Invalid choice. Try again.\n");
+        }
+    }
+    return 0;
+}
